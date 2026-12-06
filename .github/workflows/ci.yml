@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  shell-check:
+    name: Shell syntax & smoke
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: bash -n
+        run: bash -n sigmaos-driver-manager
+
+      - name: Smoke (--help / list / recommended / status)
+        run: |
+          ./sigmaos-driver-manager --help >/dev/null
+          ./sigmaos-driver-manager list >/dev/null || true   # GPU-less runners exit 2
+          ./sigmaos-driver-manager recommended >/dev/null || true
+          ./sigmaos-driver-manager status >/dev/null || true
+
+      - name: shellcheck (if available)
+        run: command -v shellcheck >/dev/null && shellcheck -S warning sigmaos-driver-manager || true

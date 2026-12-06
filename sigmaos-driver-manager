@@ -1,0 +1,200 @@
+#!/usr/bin/env bash
+# sigmaos-driver-manager — GPU driver detection and management for SigmaOS.
+# Inspired by ubuntu-drivers / Pop!_OS driver manager, Arch-native.
+#
+# Commands:
+#   list          Show detected GPUs, driver in use, and recommendation
+#   recommended   Print recommended driver packages only
+#   status        Show loaded kernel modules and installed driver packages
+#   install PKG…  Install driver packages via pacman (asks for sudo)
+#   -h, --help    Show this help
+#
+# Exit code: 0 ok, 1 usage error, 2 no GPU detected.
+
+set -u
+
+PROG="sigmaos-driver-manager"
+SUDO="${SIGMAOS_SUDO:-sudo}"
+PACMAN="${SIGMAOS_DRIVER_PM:-pacman}"
+LSPCI="${SIGMAOS_DRIVER_LSPCI:-lspci}"
+
+usage() {
+    cat <<EOF
+Usage: $PROG <command> [args]
+
+Commands:
+  list          Detect GPUs and show driver in use + recommendation
+  recommended   Print recommended driver packages (one per line)
+  status        Show loaded kernel driver modules and installed packages
+  install PKG…  Install driver packages with pacman
+  -h, --help    Show this help
+
+Environment overrides (for testing):
+  SIGMAOS_SUDO, SIGMAOS_DRIVER_PM, SIGMAOS_DRIVER_LSPCI
+EOF
+}
+
+# --- GPU detection -----------------------------------------------------------
+
+# Prints "vendor_id device_id name kernel_driver" per VGA/3D controller.
+detect_gpus() {
+    if command -v "$LSPCI" >/dev/null 2>&1; then
+        "$LSPCI" -nn 2>/dev/null | awk '
+            /VGA compatible controller|3D controller|Display controller/ {
+                name=$0; sub(/^[^:]*: /,"",name)
+                # vendor:device is the bracketed "xxxx:xxxx" id, not the
+                # class code "[0300]" that precedes the colon.
+                if (match($0, /\[[0-9a-fA-F]{4}:[0-9a-fA-F]{4}\]/)) {
+                    ids=substr($0, RSTART+1, RLENGTH-2)
+                    split(ids, a, ":"); print a[1], a[2], name
+                }
+            }'
+        return
+    fi
+    # Fallback: sysfs drm devices.
+    for d in /sys/class/drm/card*-device; do
+        [[ -e "$d" ]] || continue
+        vendor=$(cat "$d/device/vendor" 2>/dev/null || true)
+        device=$(cat "$d/device/device" 2>/dev/null || true)
+        name=$(cat "$d/device/product_name" 2>/dev/null || basename "$(readlink -f "$d/device/driver" 2>/dev/null)" || echo unknown)
+        [[ -n "$vendor" ]] && echo "${vendor#0x} ${device#0x} $name"
+    done
+}
+
+vendor_name() { # pci vendor id -> family
+    case "${1,,}" in
+        10de*) echo nvidia ;;
+        1002*|1022*) echo amd ;;
+        8086*|8086) echo intel ;;
+        1af4*|1b36*) echo virtio ;;
+        *) echo other ;;
+    esac
+}
+
+kernel_driver_for() { # pci id -> likely kernel driver
+    case "${1,,}" in
+        10de*) echo nvidia ;;
+        1002*|1022*) echo amdgpu ;;
+        8086*) echo i915 ;;
+        1af4*|1b36*) echo virtio-gpu ;;
+        *) echo unknown ;;
+    esac
+}
+
+# --- recommendations ---------------------------------------------------------
+
+# Prints recommended package names for a GPU family, one per line.
+recommend_for() { # $1=family $2=kernel_driver_in_use
+    case "$1" in
+        nvidia)
+            # Open kernel modules cover Turing+ (RTX 20/GTX 16/RTX 30+);
+            # the proprietary blob covers everything else. nvidia-utils is
+            # required either way. egl-wayland enables Wayland EGL.
+            if lsmod 2>/dev/null | grep -q '^nvidia '; then
+                if pacman -Qq 2>/dev/null | grep -qx 'nvidia-open'; then
+                    echo "nvidia-open is installed (open kernel modules)"
+                elif pacman -Qq 2>/dev/null | grep -qx 'nvidia'; then
+                    echo "nvidia is installed (proprietary)"
+                fi
+            fi
+            echo "nvidia-open"
+            echo "nvidia-utils"
+            echo "libva-nvidia-driver"
+            echo "egl-wayland"
+            ;;
+        amd)
+            # amdgpu + Mesa is the correct stack for all modern AMD GPUs;
+            # non-free firmware ships in linux-firmware.
+            echo "# amdgpu kernel driver + Mesa are already the default stack"
+            echo "mesa"
+            echo "lib32-mesa"
+            echo "vulkan-radeon"
+            ;;
+        intel)
+            echo "# i915 kernel driver + Mesa are already the default stack"
+            echo "mesa"
+            echo "lib32-mesa"
+            echo "vulkan-intel"
+            echo "intel-media-driver"
+            ;;
+        virtio)
+            echo "# virtio-gpu is built in; no extra driver needed"
+            ;;
+        *)
+            echo "# no specific driver recommendation for this GPU"
+            ;;
+    esac
+}
+
+# --- commands ----------------------------------------------------------------
+
+cmd_list() {
+    local gpus=0
+    while read -r vid did name; do
+        [[ -z "$vid" ]] && continue
+        gpus=$((gpus+1))
+        local fam kdrv
+        fam=$(vendor_name "$vid")
+        kdrv=$(kernel_driver_for "$vid")
+        printf 'GPU:       %s\n' "$name"
+        printf '  vendor:  %s (%s)\n' "$fam" "$vid"
+        printf '  kernel:  %s\n' "$kdrv"
+        if lsmod 2>/dev/null | awk '{print $1}' | grep -qx "$kdrv"; then
+            printf '  status:  %s%s loaded%s\n' "$C_GREEN" "$kdrv" "$C_RESET"
+        else
+            printf '  status:  %s not loaded%s\n' "$C_YELLOW" "$C_RESET"
+        fi
+        printf '  recommend: %s\n' "$(recommend_for "$fam" "$kdrv" | grep -v '^#' | tr '\n' ' ')"
+        echo
+    done < <(detect_gpus)
+    [[ $gpus -eq 0 ]] && { echo "No VGA/3D controller detected." >&2; return 2; }
+    return 0
+}
+
+cmd_recommended() {
+    local first=1
+    while read -r vid did name; do
+        [[ -z "$vid" ]] && continue
+        recommend_for "$(vendor_name "$vid")" "$(kernel_driver_for "$vid")" | while read -r line; do
+            [[ "$line" == \#* ]] && continue
+            printf '%s\n' "$line"
+        done
+        first=0
+    done < <(detect_gpus)
+    [[ $first -eq 1 ]] && return 2
+    return 0
+}
+
+cmd_status() {
+    echo "== Kernel driver modules =="
+    lsmod 2>/dev/null | grep -iE '^(nvidia|amdgpu|i915|nouveau|virtio_gpu|radeon)' || echo "  none detected"
+    echo
+    echo "== Installed driver packages =="
+    pacman -Qq 2>/dev/null | grep -iE '^(nvidia|mesa|vulkan|lib32-mesa|xf86-video|intel-media|libva)' || echo "  none"
+    echo
+    echo "== GPU hardware =="
+    cmd_list
+}
+
+cmd_install() {
+    if [[ $# -eq 0 ]]; then
+        echo "Usage: $PROG install <pkg> [pkg...]" >&2
+        echo "Hint: '$PROG recommended' lists the recommended set." >&2
+        return 1
+    fi
+    echo "Installing: $*"
+    echo "This runs: $PACMAN -S --needed $*"
+    "$SUDO" "$PACMAN" -S --needed "$@"
+}
+
+C_GREEN=$'\e[32m'; C_YELLOW=$'\e[33m'; C_RESET=$'\e[0m'
+[[ ! -t 1 ]] && { C_GREEN=; C_YELLOW=; C_RESET=; }
+
+case "${1:-list}" in
+    list|"")       shift 2>/dev/null || true; cmd_list ;;
+    recommended)   cmd_recommended ;;
+    status)        cmd_status ;;
+    install)       shift; cmd_install "$@" ;;
+    -h|--help|help) usage; exit 0 ;;
+    *) echo "$PROG: unknown command: $1" >&2; usage >&2; exit 1 ;;
+esac
