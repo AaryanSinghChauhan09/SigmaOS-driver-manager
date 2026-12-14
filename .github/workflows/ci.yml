@@ -34,3 +34,6 @@ jobs:
 
       - name: shellcheck (if available)
         run: command -v shellcheck >/dev/null && shellcheck -S warning sigmaos-driver-manager || true
+
+      - name: Smoke tests
+        run: bash tests/smoke.sh
