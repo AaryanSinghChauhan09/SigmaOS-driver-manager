@@ -10,14 +10,14 @@ state. Regenerate rather than hand-editing; per-repo truth lives in
 - **Description:** GPU driver detection and management — lists hardware, kernel driver in use, and recommended Arch packages; installs via pacman. Inspired by ubuntu-drivers / Pop!_OS driver manager.
 - **Implementation:** Shell tool(s): sigmaos-driver-manager
 - **Language:** shell · **Maturity:** Stable
-- **Tests:** no `tests/` dir · **CI workflows:** 1
-- **Last commit:** docs: add STATUS.md with status, connections, AI rules, and roadmap (2026-12-08)
+- **Tests:** `tests/` present · **CI workflows:** 1
+- **Last commit:** test: add smoke tests (syntax, help output, unknown-command rejection) (2026-12-14)
 - **Working tree:** clean
 
 ## Connection status
 
 - **Origin:** https://github.com/AaryanSinghChauhan09/SigmaOS-driver-manager.git
-- **Unpushed commits:** 0
+- **Unpushed commits:** 1
 - **Registry:** declared in COMPONENTS.toml
 - **Interconnect:** `tools-sigmaos.sh` present
 - **Provides:** driver_management
