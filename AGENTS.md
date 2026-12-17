@@ -27,3 +27,7 @@ bash -n sigmaos-driver-manager
   with sudo; never write to `/dev`, `/sys`, or kernel modules directly.
 - Only recommend real Arch package names.
 - Component manifest: `COMPONENT.toml`. Interconnect: `tools-sigmaos.sh`.
+
+## Repository Skill
+
+- Read `.agents/skills/sigmaos-driver-manager-maintenance/SKILL.md` before changing code, tests, manifests, or documentation.
