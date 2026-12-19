@@ -1,6 +1,6 @@
 ---
 name: sigmaos-driver-manager-maintenance
-description: Maintain SigmaOS-driver-manager (sigmaos): GPU driver detection and management — lists hardware, kernel driver in use, and recommended Arch packages; installs via pacman. Inspired by ubuntu-drivers / Pop!_OS driver manager.
+description: "Maintain SigmaOS-driver-manager (sigmaos): GPU driver detection and management — lists hardware, kernel driver in use, and recommended Arch packages; installs via pacman. Inspired by ubuntu-drivers / Pop!_OS driver manager."
 ---
 
 # SigmaOS-driver-manager Maintenance & Parity Skill
