@@ -3,7 +3,7 @@ name = "sigmaos-driver-manager"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "SigmaOS component: SigmaOS-driver-manager"
+description = "GPU driver detection and management â lists hardware, kernel driver in use, and recommended Arch packages; installs via pacman. Inspired by ubuntu-drivers / Pop!_OS driver manager."
 [[bin]]
 name = "sigmaos-driver-manager"
 path = "src/main.rs"
