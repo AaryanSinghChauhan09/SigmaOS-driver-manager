@@ -31,6 +31,24 @@ PRIME render offload helper; Wayland vs X11 recommendation split
 
 bash -n clean; list/recommended/status verified on hybrid Intel+NVIDIA laptop
 
+## Quick start
+
+```sh
+cargo build --release
+cargo run --release -- --help
+# or install: cargo install --path .
+```
+
+```sh
+./sigmaos-driver-manager --help
+```
+
+## What's next
+
+- Declared next milestone: PRIME render offload helper; Wayland vs X11 recommendation split
+- Regression-watch: keep parity audits green, respond to fleet issues, and document behavior changes in `wiki/`.
+- Agent entry points: `AGENTS.md` (rules), `STATUS.md` (current state + fleet connections), `COMPONENT.toml` (contract), `wiki/` (full docs).
+
 ## Build & Test
 
 ```sh
