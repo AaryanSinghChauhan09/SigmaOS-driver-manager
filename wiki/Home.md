@@ -4,7 +4,7 @@ GPU driver detection and management — lists hardware, kernel driver in use, an
 
 ## Overview
 
-`SigmaOS-driver-manager` is a SigmaOS component repository. It follows the fleet-wide
+`SigmaOS-driver-manager` — GPU driver detection and management — lists hardware, kernel driver in use, and recommended Arch packages; installs via pacman. Inspired by ubuntu-drivers / Pop!_OS driver manager. It follows the fleet-wide
 engineering principles: single responsibility, fail-fast errors, secure
 defaults, AAA-tested code, and SigmaOS identity only.
 
