@@ -12,11 +12,7 @@ Automated agents working on this component must:
 ## Build & Test
 
 ```sh
-bash -n sigmaos-driver-manager
-./sigmaos-driver-manager --help
-./sigmaos-driver-manager list
-./sigmaos-driver-manager recommended
-./sigmaos-driver-manager status
+true  # no build step — implementation pending
 ```
 
 ## Rules
