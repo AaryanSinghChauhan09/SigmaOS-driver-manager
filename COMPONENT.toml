@@ -3,7 +3,7 @@
 # ---
 
 [component]
-name = "sigmaos-driver-manager"
+name = "SigmaOS-driver-manager"
 kind = "system_tool"
 version = "0.1.0"
 format = "bash"
