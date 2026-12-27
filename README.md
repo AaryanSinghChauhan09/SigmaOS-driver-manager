@@ -2,8 +2,8 @@
 
 - **Description:** GPU driver detection and management — lists hardware, kernel driver in use, and recommended Arch packages; installs via pacman. Inspired by ubuntu-drivers / Pop!_OS driver manager.
 - **Kind:** system_tool
-- **Language:** Rust · **Maturity:** Stable
-- **Implementation:** Rust crate — 1 source file(s), ~50 non-empty LOC + shell tool(s): `sigmaos-driver-manager`
+- **Language:** shell · **Maturity:** Stable
+- **Implementation:** shell tool(s): `sigmaos-driver-manager`
 - **Tests:** `tests/` present
 - **Provides:** `driver_management`
 
@@ -34,10 +34,6 @@ bash -n clean; list/recommended/status verified on hybrid Intel+NVIDIA laptop
 ## Quick start
 
 ```sh
-(no build recipe — see AGENTS.md)
-```
-
-```sh
 ./sigmaos-driver-manager --help
 ```
 
@@ -50,7 +46,8 @@ bash -n clean; list/recommended/status verified on hybrid Intel+NVIDIA laptop
 ## Build & Test
 
 ```sh
-(no build recipe — see AGENTS.md)
+bash -n sigmaos-driver-manager
+./sigmaos-driver-manager
 ```
 
 ## Agent notes
