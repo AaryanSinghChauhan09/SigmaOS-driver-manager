@@ -14,10 +14,10 @@ branch = "main"
 docs = "github-wiki"
 
 [contract]
-provides = ["driver_management", "debian-driver-packages", "arch-driver-packages", "gpu-detection"]
+provides = ["driver_management", "debian-driver-packages", "arch-driver-packages", "gpu-detection", "arm-soc-gpu-detection", "mali-driver", "videocore-driver", "apple-agx-driver"]
 depends_on = []
 
 [maturity]
 status = "Stable"
-test_evidence = "bash -n clean; smoke.sh: --help/--version/unknown-cmd/arch-PM/debian-PM all pass"
-next_milestone = "PRIME render-offload helper; Wayland vs X11 recommendation split; ARM SoC GPU support (Mali, VideoCore)"
+test_evidence = "bash -n clean; smoke.sh: 13 tests pass — help/version/unknown-cmd/arch-PM/debian-PM + ARM SoC GPU DT detection (Mali Bifrost arch+debian, VC4, VC6, Mali Utgard, Apple AGX)"
+next_milestone = "PRIME render-offload helper; Wayland vs X11 recommendation split; ARM SoC device-tree scan depth for nested GPU nodes"

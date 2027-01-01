@@ -64,6 +64,110 @@ else
     FAIL=$((FAIL + 1))
 fi
 
+# --- ARM SoC GPU detection tests via fake device-tree ------------------------
+
+ARM_DT_DIR=$(mktemp -d)
+
+# Mali Bifrost/Valhall (arm,mali-g52 matches arm,mali-g[0-9])
+mkdir -p "$ARM_DT_DIR/gpu@ff300000"
+printf 'arm,mali-g52\0' > "$ARM_DT_DIR/gpu@ff300000/compatible"
+
+out=$(SIGMAOS_DRIVER_PM=apt-get SIGMAOS_DRIVER_PM_FAMILY=debian \
+    SIGMAOS_DRIVER_LSPCI=/bin/false \
+    SIGMAOS_DRIVER_DT_ROOT="$ARM_DT_DIR" \
+    "$TOOL" recommended 2>&1); rc=$?
+if echo "$out" | grep -qi "panfrost\|mesa"; then
+    echo "ok - Mali Bifrost detected via fake DT (debian packages)"
+else
+    echo "not ok - Mali Bifrost DT detection failed (rc=$rc out='$out')"
+    FAIL=$((FAIL + 1))
+fi
+
+out2=$(SIGMAOS_DRIVER_PM=pacman SIGMAOS_DRIVER_PM_FAMILY=arch \
+    SIGMAOS_DRIVER_LSPCI=/bin/false \
+    SIGMAOS_DRIVER_DT_ROOT="$ARM_DT_DIR" \
+    "$TOOL" recommended 2>&1)
+if echo "$out2" | grep -qi "mesa"; then
+    echo "ok - Mali Bifrost detected via fake DT (arch packages)"
+else
+    echo "not ok - Mali Bifrost arch packages failed (out='$out2')"
+    FAIL=$((FAIL + 1))
+fi
+
+rm -rf "$ARM_DT_DIR"
+
+# VideoCore VI (Raspberry Pi 4/5 — brcm,bcm2712-v3d)
+VC_DT_DIR=$(mktemp -d)
+mkdir -p "$VC_DT_DIR/v3d@7ec04000"
+printf 'brcm,bcm2712-v3d\0' > "$VC_DT_DIR/v3d@7ec04000/compatible"
+
+out=$(SIGMAOS_DRIVER_PM=apt-get SIGMAOS_DRIVER_PM_FAMILY=debian \
+    SIGMAOS_DRIVER_LSPCI=/bin/false \
+    SIGMAOS_DRIVER_DT_ROOT="$VC_DT_DIR" \
+    "$TOOL" recommended 2>&1); rc=$?
+if echo "$out" | grep -qi "libraspberrypi\|mesa"; then
+    echo "ok - VideoCore VI detected via fake DT (debian)"
+else
+    echo "not ok - VideoCore VI DT detection failed (rc=$rc out='$out')"
+    FAIL=$((FAIL + 1))
+fi
+
+rm -rf "$VC_DT_DIR"
+
+# VideoCore IV (Raspberry Pi 1/2/3 — brcm,bcm2835-vc4)
+VC4_DT_DIR=$(mktemp -d)
+mkdir -p "$VC4_DT_DIR/vc4@7e400000"
+printf 'brcm,bcm2835-vc4\0' > "$VC4_DT_DIR/vc4@7e400000/compatible"
+
+out=$(SIGMAOS_DRIVER_PM=apt-get SIGMAOS_DRIVER_PM_FAMILY=debian \
+    SIGMAOS_DRIVER_LSPCI=/bin/false \
+    SIGMAOS_DRIVER_DT_ROOT="$VC4_DT_DIR" \
+    "$TOOL" recommended 2>&1); rc=$?
+if echo "$out" | grep -qi "libraspberrypi\|mesa"; then
+    echo "ok - VideoCore IV detected via fake DT (debian)"
+else
+    echo "not ok - VideoCore IV DT detection failed (rc=$rc out='$out')"
+    FAIL=$((FAIL + 1))
+fi
+
+rm -rf "$VC4_DT_DIR"
+
+# Mali Utgard (arm,mali-400 -> lima driver)
+UTGARD_DT_DIR=$(mktemp -d)
+mkdir -p "$UTGARD_DT_DIR/gpu@1c40000"
+printf 'arm,mali-400\0' > "$UTGARD_DT_DIR/gpu@1c40000/compatible"
+
+out=$(SIGMAOS_DRIVER_PM=apt-get SIGMAOS_DRIVER_PM_FAMILY=debian \
+    SIGMAOS_DRIVER_LSPCI=/bin/false \
+    SIGMAOS_DRIVER_DT_ROOT="$UTGARD_DT_DIR" \
+    "$TOOL" recommended 2>&1); rc=$?
+if echo "$out" | grep -qi "mesa\|lima"; then
+    echo "ok - Mali Utgard detected via fake DT (debian)"
+else
+    echo "not ok - Mali Utgard DT detection failed (rc=$rc out='$out')"
+    FAIL=$((FAIL + 1))
+fi
+
+rm -rf "$UTGARD_DT_DIR"
+
+# Apple AGX (apple,agx-t8103 — M1 GPU)
+APPLE_DT_DIR=$(mktemp -d)
+mkdir -p "$APPLE_DT_DIR/gpu"
+printf 'apple,agx-t8103\0' > "$APPLE_DT_DIR/gpu/compatible"
+
+out=$(SIGMAOS_DRIVER_PM=apt-get SIGMAOS_DRIVER_PM_FAMILY=debian \
+    SIGMAOS_DRIVER_LSPCI=/bin/false \
+    SIGMAOS_DRIVER_DT_ROOT="$APPLE_DT_DIR" \
+    "$TOOL" recommended 2>&1); rc=$?
+if echo "$out" | grep -qi "mesa"; then
+    echo "ok - Apple AGX detected via fake DT (debian)"
+else
+    echo "not ok - Apple AGX DT detection failed (rc=$rc out='$out')"
+    FAIL=$((FAIL + 1))
+fi
+
+rm -rf "$APPLE_DT_DIR"
+
 if [ "$FAIL" -eq 0 ]; then
     echo "PASS: all smoke tests passed"
 else

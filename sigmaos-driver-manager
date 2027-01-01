@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # sigmaos-driver-manager — GPU driver detection and management for SigmaOS.
 # Supports Arch (pacman) and Debian/Ubuntu (apt-get) package managers.
+# Supports x86 PCI GPUs (NVIDIA, AMD, Intel, VirtIO) and ARM SoC GPUs
+# (Mali Bifrost/Valhall/T6xx/T7xx/T8xx, VideoCore IV/VI/VII, Apple M-series).
 #
 # Commands:
 #   list          Show detected GPUs, driver in use, and recommendation
@@ -60,6 +62,7 @@ Environment overrides (for testing):
   SIGMAOS_DRIVER_LSPCI      lspci command (default: lspci)
   SIGMAOS_DRIVER_PM         package manager binary override
   SIGMAOS_DRIVER_PM_FAMILY  arch|debian — override PM family
+  SIGMAOS_DRIVER_DT_ROOT    device-tree root override (default: /proc/device-tree)
 EOF
 }
 
@@ -67,18 +70,22 @@ EOF
 
 # Prints "vendor_id device_id name" per VGA/3D controller, one GPU per line.
 detect_gpus() {
+    local found=0
     if command -v "$LSPCI" >/dev/null 2>&1; then
-        "$LSPCI" -nn 2>/dev/null | awk '
+        while IFS= read -r line; do
+            printf '%s\n' "$line"
+            found=1
+        done < <("$LSPCI" -nn 2>/dev/null | awk '
             /VGA compatible controller|3D controller|Display controller/ {
                 name=$0; sub(/^[^:]*: /,"",name)
                 if (match($0, /\[[0-9a-fA-F]{4}:[0-9a-fA-F]{4}\]/)) {
                     ids=substr($0, RSTART+1, RLENGTH-2)
                     split(ids, a, ":"); print a[1], a[2], name
                 }
-            }'
-        return
+            }')
+        [[ $found -eq 1 ]] && return
     fi
-    # Fallback: sysfs drm devices.
+    # Fallback: sysfs drm devices (PCI class without lspci).
     for d in /sys/class/drm/card*-device; do
         [[ -e "$d" ]] || continue
         vendor=$(cat "$d/device/vendor" 2>/dev/null || true)
@@ -86,26 +93,114 @@ detect_gpus() {
         name=$(cat "$d/device/product_name" 2>/dev/null \
             || basename "$(readlink -f "$d/device/driver" 2>/dev/null)" \
             || echo unknown)
-        [[ -n "$vendor" ]] && echo "${vendor#0x} ${device#0x} $name"
+        if [[ -n "$vendor" ]]; then
+            echo "${vendor#0x} ${device#0x} $name"
+            found=1
+        fi
     done
+    # ARM SoC GPU fallback: device-tree + platform sysfs probe.
+    detect_arm_gpus
 }
 
-vendor_name() { # pci vendor id -> family
+# Probe ARM SoC GPUs via device-tree compatible strings and platform sysfs.
+# Emits "arm-<token> 0000 <human-name>" lines (same format as detect_gpus).
+detect_arm_gpus() {
+    local dt_root="${SIGMAOS_DRIVER_DT_ROOT:-/proc/device-tree}"
+    local found=0
+
+    # Helper: search device-tree compatible files for known GPU strings.
+    _dt_compat_search() {
+        local compat_file="$1"
+        [[ -f "$compat_file" ]] || return
+        # DT compatible is NUL-separated; tr converts to newlines.
+        tr '\0' '\n' < "$compat_file" 2>/dev/null
+    }
+
+    # Walk direct children of DT root for GPU nodes.
+    if [[ -d "$dt_root" ]]; then
+        for node_dir in "$dt_root"/*/; do
+            [[ -d "$node_dir" ]] || continue
+            local compat_vals
+            compat_vals=$(_dt_compat_search "${node_dir}compatible")
+            # Determine GPU type from compatible string.
+            local gpu_token="" gpu_name=""
+            if echo "$compat_vals" | grep -qiE 'arm,mali-g[0-9]|arm,mali-bifrost|arm,mali-valhall'; then
+                gpu_token="arm-mali-bifrost"
+                gpu_name=$(echo "$compat_vals" | grep -ioE 'arm,mali-[a-z0-9-]+' | head -1 || echo "Mali Bifrost/Valhall")
+            elif echo "$compat_vals" | grep -qiE 'arm,mali-t[678][0-9][0-9]'; then
+                gpu_token="arm-mali-midgard"
+                gpu_name=$(echo "$compat_vals" | grep -ioE 'arm,mali-[a-z0-9-]+' | head -1 || echo "Mali Midgard")
+            elif echo "$compat_vals" | grep -qiE 'arm,mali-4[0-9][0-9]|arm,mali-utgard'; then
+                gpu_token="arm-mali-utgard"
+                gpu_name=$(echo "$compat_vals" | grep -ioE 'arm,mali-[a-z0-9-]+' | head -1 || echo "Mali Utgard")
+            elif echo "$compat_vals" | grep -qiE 'brcm,bcm2835-vc4|brcm,bcm2711-vc5'; then
+                gpu_token="arm-videocore-iv"
+                gpu_name="VideoCore IV (BCM2835/BCM2711)"
+            elif echo "$compat_vals" | grep -qiE 'brcm,bcm2712-v3d|brcm,bcm2835-v3d'; then
+                gpu_token="arm-videocore-vi"
+                gpu_name="VideoCore VI/VII (BCM2712)"
+            elif echo "$compat_vals" | grep -qiE 'apple,agx'; then
+                gpu_token="arm-apple-agx"
+                gpu_name=$(echo "$compat_vals" | grep -ioE 'apple,agx[a-z0-9-]+' | head -1 || echo "Apple AGX GPU")
+            fi
+            if [[ -n "$gpu_token" ]]; then
+                echo "$gpu_token 0000 $gpu_name"
+                found=1
+            fi
+        done
+    fi
+
+    # Platform sysfs fallback: check loaded DRM driver names for known ARM modules.
+    if [[ $found -eq 0 ]]; then
+        for drm_dev in /sys/class/drm/card*/device/driver; do
+            [[ -e "$drm_dev" ]] || continue
+            local drv
+            drv=$(basename "$(readlink -f "$drm_dev" 2>/dev/null)" 2>/dev/null || true)
+            local gpu_token="" gpu_name=""
+            case "$drv" in
+                panfrost) gpu_token="arm-mali-bifrost";  gpu_name="Mali (panfrost)" ;;
+                lima)     gpu_token="arm-mali-utgard";   gpu_name="Mali Utgard (lima)" ;;
+                vc4)      gpu_token="arm-videocore-iv";  gpu_name="VideoCore IV (vc4)" ;;
+                v3d)      gpu_token="arm-videocore-vi";  gpu_name="VideoCore VI (v3d)" ;;
+                agx*)     gpu_token="arm-apple-agx";     gpu_name="Apple AGX ($drv)" ;;
+            esac
+            if [[ -n "$gpu_token" ]]; then
+                echo "$gpu_token 0000 $gpu_name"
+                found=1
+            fi
+        done
+    fi
+}
+
+vendor_name() { # pci vendor id OR arm soc token -> family
     case "${1,,}" in
         10de*) echo nvidia ;;
         1002*|1022*) echo amd ;;
         8086*|8086) echo intel ;;
         1af4*|1b36*) echo virtio ;;
+        # ARM SoC GPU families (synthetic IDs emitted by detect_arm_gpus)
+        arm-mali-bifrost|arm-mali-valhall) echo mali-bifrost ;;
+        arm-mali-midgard) echo mali-midgard ;;
+        arm-mali-utgard) echo mali-utgard ;;
+        arm-videocore-iv) echo videocore-iv ;;
+        arm-videocore-vi|arm-videocore-vii) echo videocore-vi ;;
+        arm-apple-agx) echo apple-agx ;;
         *) echo other ;;
     esac
 }
 
-kernel_driver_for() { # pci vendor id -> likely kernel driver module name
+kernel_driver_for() { # pci vendor id OR arm soc token -> likely kernel driver module name
     case "${1,,}" in
         10de*) echo nvidia ;;
         1002*|1022*) echo amdgpu ;;
         8086*) echo i915 ;;
         1af4*|1b36*) echo virtio-gpu ;;
+        arm-mali-bifrost|arm-mali-valhall) echo panfrost ;;
+        arm-mali-midgard) echo panfrost ;;
+        arm-mali-utgard) echo lima ;;
+        arm-videocore-iv) echo vc4 ;;
+        arm-videocore-vi|arm-videocore-vii) echo v3d ;;
+        arm-apple-agx) echo agx ;;
         *) echo unknown ;;
     esac
 }
@@ -145,6 +240,29 @@ recommend_for_arch() { # $1=family
             ;;
         virtio)
             echo "# virtio-gpu is built-in; no extra driver needed"
+            ;;
+        mali-bifrost|mali-midgard)
+            echo "# Panfrost open-source Mali driver (Bifrost/Valhall/Midgard)"
+            echo "mesa"
+            echo "lib32-mesa"
+            ;;
+        mali-utgard)
+            echo "# Lima open-source Mali Utgard driver"
+            echo "mesa"
+            ;;
+        videocore-iv)
+            echo "# vc4 open-source VideoCore IV driver (Raspberry Pi 0/1/2/3)"
+            echo "mesa"
+            echo "raspberrypi-userland"
+            ;;
+        videocore-vi)
+            echo "# v3d open-source VideoCore VI/VII driver (Raspberry Pi 4/5)"
+            echo "mesa"
+            echo "raspberrypi-userland"
+            ;;
+        apple-agx)
+            echo "# Apple AGX GPU — upstream drm/asahi driver"
+            echo "mesa"
             ;;
         *)
             echo "# no specific driver recommendation for this GPU"
@@ -189,6 +307,34 @@ recommend_for_debian() { # $1=family
         virtio)
             echo "# virtio-gpu is built-in; no extra driver needed"
             ;;
+        mali-bifrost|mali-midgard)
+            echo "# Panfrost open-source Mali Bifrost/Valhall/Midgard driver"
+            echo "mesa-vulkan-drivers"
+            echo "libvulkan1"
+            echo "libgl1-mesa-dri"
+            ;;
+        mali-utgard)
+            echo "# Lima open-source Mali Utgard driver"
+            echo "libgl1-mesa-dri"
+            ;;
+        videocore-iv)
+            echo "# vc4 open-source VideoCore IV driver (Raspberry Pi 0/1/2/3)"
+            echo "libgl1-mesa-dri"
+            echo "mesa-utils"
+            echo "libraspberrypi0"
+            ;;
+        videocore-vi)
+            echo "# v3d open-source VideoCore VI/VII driver (Raspberry Pi 4/5)"
+            echo "libgl1-mesa-dri"
+            echo "mesa-vulkan-drivers"
+            echo "mesa-utils"
+            echo "libraspberrypi0"
+            ;;
+        apple-agx)
+            echo "# Apple AGX GPU — upstream drm/asahi; Mesa Asahi required"
+            echo "libgl1-mesa-dri"
+            echo "mesa-vulkan-drivers"
+            ;;
         *)
             echo "# no specific driver recommendation for this GPU"
             ;;
@@ -209,12 +355,12 @@ list_installed_driver_pkgs() {
     case "$PM_FAMILY" in
         arch)
             pacman -Qq 2>/dev/null \
-                | grep -iE '^(nvidia|mesa|vulkan|lib32-mesa|xf86-video|intel-media|libva)' \
+                | grep -iE '^(nvidia|mesa|vulkan|lib32-mesa|xf86-video|intel-media|libva|raspberrypi)' \
                 || echo "  none"
             ;;
         debian)
             dpkg-query -W -f='${Package}\n' 2>/dev/null \
-                | grep -iE '^(nvidia|mesa|vulkan|firmware-(amd|intel|misc)|intel-media|vainfo|libegl-nvidia|libnvidia)' \
+                | grep -iE '^(nvidia|mesa|vulkan|firmware-(amd|intel|misc)|intel-media|vainfo|libegl-nvidia|libnvidia|libraspberrypi)' \
                 || echo "  none"
             ;;
         *)
@@ -269,7 +415,7 @@ cmd_status() {
     echo
     echo "== Kernel driver modules =="
     lsmod 2>/dev/null \
-        | grep -iE '^(nvidia|amdgpu|i915|nouveau|virtio_gpu|radeon)' \
+        | grep -iE '^(nvidia|amdgpu|i915|nouveau|virtio_gpu|radeon|panfrost|lima|vc4|v3d|agx)' \
         || echo "  none detected"
     echo
     echo "== Installed driver packages =="
