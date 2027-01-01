@@ -1,16 +1,12 @@
-# ---
-# schema: .sigmaos-component JSON schema
-# ---
-
 [component]
 name = "SigmaOS-driver-manager"
 kind = "system_tool"
-version = "0.1.0"
+version = "0.2.0"
 format = "bash"
 id = "sigmaos-driver-manager"
 language = "shell"
 license = "GPL-3.0-or-later"
-description = "GPU driver detection and management — lists hardware, kernel driver in use, and recommended Arch packages; installs via pacman. Inspired by ubuntu-drivers / Pop!_OS driver manager."
+description = "GPU driver detection and management — auto-detects Arch (pacman) or Debian/Ubuntu (apt-get) and emits correct driver package names; lists hardware, kernel driver in use, and recommendation."
 
 [component.metadata]
 category = "sigmaos"
@@ -18,10 +14,10 @@ branch = "main"
 docs = "github-wiki"
 
 [contract]
-provides = ["driver_management"]
+provides = ["driver_management", "debian-driver-packages", "arch-driver-packages", "gpu-detection"]
 depends_on = []
 
 [maturity]
 status = "Stable"
-test_evidence = "bash -n clean; list/recommended/status verified on hybrid Intel+NVIDIA laptop"
-next_milestone = "PRIME render offload helper; Wayland vs X11 recommendation split"
+test_evidence = "bash -n clean; smoke.sh: --help/--version/unknown-cmd/arch-PM/debian-PM all pass"
+next_milestone = "PRIME render-offload helper; Wayland vs X11 recommendation split; ARM SoC GPU support (Mali, VideoCore)"

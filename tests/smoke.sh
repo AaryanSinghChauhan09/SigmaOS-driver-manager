@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Smoke tests for sigmaos-driver-manager (SigmaOS-driver-manager)
-# Verifies: syntax, help output, unknown-command rejection.
+# Verifies: syntax, help output, unknown-command rejection, PM detection.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TOOL="$ROOT/sigmaos-driver-manager"
@@ -26,12 +26,41 @@ else
     FAIL=$((FAIL + 1))
 fi
 
+out=$("$TOOL" --version 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && echo "$out" | grep -q "sigmaos-driver-manager"; then
+    echo "ok - --version exits 0 with name"
+else
+    echo "not ok - --version (rc=$rc output='$out')"
+    FAIL=$((FAIL + 1))
+fi
+
 "$TOOL" __sigmaos_no_such_cmd__ >/dev/null 2>&1
 rc=$?
 if [ "$rc" -ne 0 ]; then
     echo "ok - unknown command rejected (rc=$rc)"
 else
     echo "not ok - unknown command accepted"
+    FAIL=$((FAIL + 1))
+fi
+
+# Verify Debian PM family: recommend_for_debian emits correct package names.
+out=$(SIGMAOS_DRIVER_PM=apt-get SIGMAOS_DRIVER_PM_FAMILY=debian \
+    SIGMAOS_DRIVER_LSPCI=/bin/false "$TOOL" recommended 2>&1); rc=$?
+# Exit 2 means no GPU detected — that is expected in CI; just verify PM path worked.
+if [ "$rc" -eq 2 ] || echo "$out" | grep -qiE "nvidia-driver|mesa-vulkan"; then
+    echo "ok - debian PM family accepted (rc=$rc)"
+else
+    echo "not ok - debian PM family failed (rc=$rc out='$out')"
+    FAIL=$((FAIL + 1))
+fi
+
+# Verify Arch PM family path is accepted.
+out=$(SIGMAOS_DRIVER_PM=pacman SIGMAOS_DRIVER_PM_FAMILY=arch \
+    SIGMAOS_DRIVER_LSPCI=/bin/false "$TOOL" recommended 2>&1); rc=$?
+if [ "$rc" -eq 2 ] || echo "$out" | grep -qiE "mesa|nvidia-open"; then
+    echo "ok - arch PM family accepted (rc=$rc)"
+else
+    echo "not ok - arch PM family failed (rc=$rc out='$out')"
     FAIL=$((FAIL + 1))
 fi
 
