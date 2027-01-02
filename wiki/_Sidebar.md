@@ -1,6 +1,7 @@
 ## SigmaOS-driver-manager
 
 - [Home](Home.md)
+- [Development-Plan](Development-Plan.md) — SigmaOS-driver-manager — Development Plan
 - [driver-manager_Wiki](driver-manager_Wiki.md) — SigmaOS-driver-manager Component Wiki
 
 ## Fleet
